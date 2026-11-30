@@ -44,6 +44,13 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.5.2" date="2026-11-30">
+      <description>
+        <p>Closing the main window keeps phone windows open, dropping a file on a phone window
+        no longer freezes it, and APKs from Android Studio install.</p>
+      </description>
+    </release>
+    <release version="0.5.1" date="2026-11-18"/>
     <release version="0.5.0" date="2026-11-14">
       <description>
         <p>File sizes and a filter box in the file browser, notification fixes for Android 16,

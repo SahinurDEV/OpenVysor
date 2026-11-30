@@ -1,6 +1,8 @@
 //! The tray icon and the global shortcut. Linux is left out because the tray
 //! library needs GTK there, which the app otherwise does not depend on.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use eframe::egui::{Context, ViewportCommand, ViewportId};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -22,7 +24,15 @@ impl Tray {
     }
 }
 
+/// Set by the tray's Quit, which closes the app even while phone windows are open.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+pub fn quitting() -> bool {
+    QUITTING.load(Ordering::Relaxed)
+}
+
 pub fn show_main_window(ctx: &Context) {
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
     ctx.request_repaint_of(ViewportId::ROOT);
@@ -65,6 +75,7 @@ pub fn install(ctx: &Context) -> Option<Tray> {
         if event.id == show_id {
             show_main_window(&menu_ctx);
         } else if event.id == quit_id {
+            QUITTING.store(true, Ordering::Relaxed);
             menu_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
             menu_ctx.request_repaint_of(ViewportId::ROOT);
         }

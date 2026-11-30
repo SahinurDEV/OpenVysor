@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Closing the main window closed every phone window too. While phone windows are open, it now
+  hides to the tray (or minimizes on Linux), and the app quits when the last phone window
+  closes or from the tray's Quit.
 - Dropping a file or APK on a phone window froze that window. Drops now install or send in
   the background, as intended.
 - APKs from Android Studio's Run button were refused with `INSTALL_FAILED_TEST_ONLY`. They

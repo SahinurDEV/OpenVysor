@@ -249,6 +249,9 @@ pub struct App {
     #[cfg(any(windows, target_os = "macos"))]
     _tray: Option<crate::tray::Tray>,
     package_to_open: Option<String>,
+    /// Set when the main window was closed while phone windows were open, so it was only put
+    /// away. True once it has been seen hidden.
+    main_put_away: Option<bool>,
     #[cfg(debug_assertions)]
     preview: String,
 }
@@ -408,6 +411,7 @@ impl App {
             #[cfg(any(windows, target_os = "macos"))]
             _tray: crate::tray::install(&context.egui_ctx),
             package_to_open,
+            main_put_away: None,
             #[cfg(debug_assertions)]
             preview: std::env::var("OPENVYSOR_PREVIEW").unwrap_or_default(),
         };
@@ -1405,7 +1409,40 @@ fn section_settings(ui: &mut Ui, settings: &mut Settings, adb_version: Option<St
     });
 }
 
+impl App {
+    /// Closing the main window keeps open phone windows: the main window is hidden to the
+    /// tray, or minimized where there is no tray, and the app quits with the last phone window.
+    fn keep_phone_windows_on_close(&mut self, ctx: &Context) {
+        #[cfg(any(windows, target_os = "macos"))]
+        let (has_tray, quitting) = (self._tray.is_some(), crate::tray::quitting());
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (has_tray, quitting) = (false, false);
+        let phones_open = !self.core.phones().is_empty();
+        let (close_asked, shown) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (viewport.close_requested(), viewport.visible().unwrap_or(true) && !viewport.minimized.unwrap_or(false))
+        });
+        if close_asked && phones_open && !quitting {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(if has_tray { ViewportCommand::Visible(false) } else { ViewportCommand::Minimized(true) });
+            self.main_put_away = Some(false);
+            return;
+        }
+        match self.main_put_away {
+            Some(false) if !shown => self.main_put_away = Some(true),
+            // Brought back from the tray, the taskbar or the shortcut.
+            Some(true) if shown => self.main_put_away = None,
+            Some(_) if !phones_open => ctx.send_viewport_cmd(ViewportCommand::Close),
+            _ => {}
+        }
+    }
+}
+
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.keep_phone_windows_on_close(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.core.settings.lock().unwrap().dark { Theme::Dark } else { Theme::Light });

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.4
+
+### Added
+
+- Recordings include the phone's sound when sound is on. The phone now sends AAC, which goes
+  into the MP4 as it is and is decoded here to play.
+- A toolbar button and a setting turn the phone's own screen off while mirroring, to save
+  battery and keep it private. The window keeps showing the phone, and the phone's power button
+  wakes it.
+- The app's version is shown at the bottom of the sidebar and in Settings, with a link to
+  what's new.
+
 ## 0.5.3
 
 ### Fixed

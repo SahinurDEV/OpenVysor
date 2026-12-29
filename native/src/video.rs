@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{Color32, ColorImage};
 
+use crate::audio::Sound;
 use crate::decoder::Decoder;
 use crate::mirroring::session::PacketSink;
 use crate::recorder::Recorder;
@@ -44,6 +45,8 @@ pub struct Video {
     display_long_side: AtomicU32,
     audio_bytes: AtomicU64,
     loudest_sample: AtomicU32,
+    /// The phone's AAC setup for this session, which a recording needs for its sound track.
+    audio_config: Mutex<Option<Vec<u8>>>,
 }
 
 impl Video {
@@ -65,7 +68,7 @@ impl Video {
         *self.size.lock().unwrap()
     }
 
-    /// Phone sound received so far, in bytes of 16-bit stereo PCM.
+    /// Phone sound played so far, counted as bytes of 16-bit stereo PCM.
     pub fn audio_bytes(&self) -> u64 {
         self.audio_bytes.load(Ordering::Relaxed)
     }
@@ -75,10 +78,11 @@ impl Video {
         self.loudest_sample.load(Ordering::Relaxed)
     }
 
-    fn heard(&self, pcm: &[u8]) {
-        self.audio_bytes.fetch_add(pcm.len() as u64, Ordering::Relaxed);
-        let loudest = pcm.as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair).unsigned_abs() as u32).max().unwrap_or(0);
-        self.loudest_sample.fetch_max(loudest, Ordering::Relaxed);
+    /// Counts decoded sound, from -1.0 to 1.0 per channel.
+    pub fn heard(&self, frames: &[[f32; 2]]) {
+        self.audio_bytes.fetch_add(frames.len() as u64 * 4, Ordering::Relaxed);
+        let loudest = frames.iter().flatten().fold(0.0f32, |loudest, sample| loudest.max(sample.abs()));
+        self.loudest_sample.fetch_max((loudest.min(1.0) * 32768.0) as u32, Ordering::Relaxed);
     }
 
     pub fn frames(&self) -> u64 {
@@ -121,13 +125,29 @@ impl Video {
         if key_frame && matches!(*recording, Recording::Waiting(_)) {
             let Recording::Waiting(path) = std::mem::take(&mut *recording) else { return };
             let [width, height] = self.size();
-            match Recorder::create(&path, width, height, config, pts) {
+            let audio = self.audio_config.lock().unwrap().clone();
+            match Recorder::create(&path, width, height, config, pts, audio.as_deref()) {
                 Ok(recorder) => *recording = Recording::Active(recorder),
                 Err(error) => *self.ended_recording.lock().unwrap() = Some(Err(error)),
             }
         }
         if let Recording::Active(recorder) = &mut *recording
             && let Err(error) = recorder.add_frame(pts, key_frame, data) {
+                *recording = Recording::Idle;
+                *self.ended_recording.lock().unwrap() = Some(Err(error));
+            }
+    }
+}
+
+impl Video {
+    fn record_audio(&self, config: bool, pts: u64, data: &[u8]) {
+        if config {
+            *self.audio_config.lock().unwrap() = Some(data.to_vec());
+            return;
+        }
+        let mut recording = self.recording.lock().unwrap();
+        if let Recording::Active(recorder) = &mut *recording
+            && let Err(error) = recorder.add_audio(pts, data) {
                 *recording = Recording::Idle;
                 *self.ended_recording.lock().unwrap() = Some(Err(error));
             }
@@ -210,19 +230,21 @@ fn picture_step(video_long_side: u32, display_long_side: u32) -> usize {
     video_long_side.checked_div(display_long_side).map_or(1, |step| step.max(1) as usize)
 }
 
-/// Builds the sink a session writes to. Audio goes to `audio` when it is set.
-pub fn packet_sink(video: Arc<Video>, repaint: Repaint, audio: Option<Sender<Vec<u8>>>) -> PacketSink {
+/// Builds the sink a session writes to. Sound is recorded, and played through `audio` when set.
+pub fn packet_sink(video: Arc<Video>, repaint: Repaint, audio: Option<Sender<Sound>>) -> PacketSink {
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let listener = video.clone();
+    // A new session sends its own sound setup, if it has sound at all.
+    *video.audio_config.lock().unwrap() = None;
+    let recorder = video.clone();
     thread::spawn(move || decode_loop(rx, video, repaint));
-    Arc::new(move |mut packet: Vec<u8>| match packet.first() {
+    Arc::new(move |packet: Vec<u8>| match packet.first() {
         Some(&kind @ (KIND_AUDIO_FRAME | KIND_AUDIO_CONFIG)) => {
+            let Some(payload) = packet.get(PAYLOAD_OFFSET..) else { return true };
+            let pts = u64::from_be_bytes(packet[1..PAYLOAD_OFFSET].try_into().unwrap());
+            let config = kind == KIND_AUDIO_CONFIG;
+            recorder.record_audio(config, pts, payload);
             if let Some(audio) = &audio {
-                packet.drain(..PAYLOAD_OFFSET.min(packet.len()));
-                if kind == KIND_AUDIO_FRAME {
-                    listener.heard(&packet);
-                }
-                let _ = audio.send(packet);
+                let _ = audio.send(if config { Sound::Config(payload.to_vec()) } else { Sound::Frame(payload.to_vec()) });
             }
             true
         }
@@ -251,15 +273,28 @@ mod tests {
 
     #[test]
     fn counts_phone_sound_and_its_loudest_sample() {
-        let video = Arc::new(Video::default());
-        let (audio, heard) = mpsc::channel();
-        let sink = packet_sink(video.clone(), Arc::new(|| {}), Some(audio));
-        let mut packet = vec![KIND_AUDIO_FRAME; PAYLOAD_OFFSET];
-        packet.extend([0x10, 0x00, 0x00, 0x80, 0xff, 0x7f, 0x00, 0x00]);
-        assert!(sink(packet));
-        assert_eq!(heard.recv().unwrap().len(), 8);
+        let video = Video::default();
+        video.heard(&[[0.0, -1.0], [0.5, 0.25]]);
         assert_eq!(video.audio_bytes(), 8);
         assert_eq!(video.loudest_sample(), 32768);
+    }
+
+    #[test]
+    fn passes_sound_on_and_keeps_its_setup_for_recording() {
+        let video = Arc::new(Video::default());
+        let (audio, played) = mpsc::channel();
+        let sink = packet_sink(video.clone(), Arc::new(|| {}), Some(audio));
+        let packet = |kind: u8, payload: &[u8]| {
+            let mut packet = vec![kind];
+            packet.extend(7u64.to_be_bytes());
+            packet.extend(payload);
+            packet
+        };
+        assert!(sink(packet(KIND_AUDIO_CONFIG, &[0x11, 0x90])));
+        assert!(sink(packet(KIND_AUDIO_FRAME, &[1, 2, 3])));
+        assert!(matches!(played.recv().unwrap(), Sound::Config(setup) if setup == [0x11, 0x90]));
+        assert!(matches!(played.recv().unwrap(), Sound::Frame(frame) if frame == [1, 2, 3]));
+        assert_eq!(*video.audio_config.lock().unwrap(), Some(vec![0x11, 0x90]));
     }
 
     #[test]

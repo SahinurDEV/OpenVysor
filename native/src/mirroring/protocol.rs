@@ -7,7 +7,7 @@ use crate::error::{AppError, Result};
 
 pub const SCRCPY_VERSION: &str = "4.1";
 pub const CODEC_H264: u32 = 0x6832_3634;
-pub const CODEC_RAW: u32 = 0x0072_6177;
+pub const CODEC_AAC: u32 = 0x0061_6163;
 pub const HEADER_SIZE: usize = 12;
 pub const DEVICE_NAME_SIZE: usize = 64;
 

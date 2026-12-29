@@ -50,12 +50,6 @@ const CALCULATORS: [Calculator; 2] = [
         formula: "com.sec.android.app.popupcalculator:id/calc_edt_formula",
     },
 ];
-/// Built-in video players that can play the test tone, as package/activity.
-const PLAYERS: [&str; 2] = [
-    "com.samsung.android.video/.player.activity.MoviePlayer",
-    "com.google.android.apps.photos/.pager.HostPhotoPagerActivity",
-];
-
 const CLOCKS: [&str; 2] = [
     "com.google.android.deskclock",
     "com.sec.android.app.clockpackage",
@@ -599,6 +593,51 @@ fn assert_nothing_left(device: &Device, before: &std::collections::BTreeSet<Stri
     }
 }
 
+const TONE: &str = "/sdcard/Download/openvysor-tone.mp4";
+
+/// Android shares only media and game sound, so this plays a short 440 Hz tone in
+/// whatever app the phone opens videos with. Returns that app, for `stop_tone`.
+fn play_tone(device: &Device) -> String {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.mp4");
+    device
+        .adb
+        .run(
+            &["-s", &device.serial, "push", &fixture.to_string_lossy(), TONE],
+            Duration::from_secs(30),
+        )
+        .unwrap();
+    // A content link opens on any phone; a file link is refused by some players.
+    let mut id = None;
+    device.wait_for("the tone to be indexed", || {
+        device.shell(&format!(
+            "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{TONE} >/dev/null"
+        ));
+        id = device
+            .shell("content query --uri content://media/external/video/media --projection _id:_display_name")
+            .lines()
+            .find(|line| line.contains("openvysor-tone.mp4"))
+            .and_then(|line| line.split("_id=").nth(1)?.split(',').next().map(str::to_string));
+        id.is_some()
+    });
+    let id = id.unwrap();
+    let home = device.top_package();
+    device.shell(&format!(
+        "am start -a android.intent.action.VIEW -d content://media/external/video/media/{id} -t video/mp4 >/dev/null 2>&1"
+    ));
+    let mut player = String::new();
+    device.wait_for("a player to open the tone", || {
+        player = device.top_package();
+        !player.is_empty() && player != home
+    });
+    player
+}
+
+fn stop_tone(device: &Device, player: &str) {
+    device.shell(&format!(
+        "am force-stop {player}; rm -f {TONE}; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{TONE} >/dev/null; input keyevent KEYCODE_HOME"
+    ));
+}
+
 // ---- Tests ----
 
 #[test]
@@ -937,42 +976,15 @@ fn sound_button_streams_phone_audio() {
         window.phone.video.loudest_sample()
     );
 
-    // Android shares only media and game sound, so play a short 440 Hz tone in the phone's own player.
-    let tone = "/sdcard/Download/openvysor-tone.mp4";
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.mp4");
-    device
-        .adb
-        .run(
-            &[
-                "-s",
-                &device.serial,
-                "push",
-                &fixture.to_string_lossy(),
-                tone,
-            ],
-            Duration::from_secs(30),
-        )
-        .unwrap();
-    let player = PLAYERS
-        .iter()
-        .find(|player| {
-            device
-                .shell(&format!("pm path {}", player.split('/').next().unwrap()))
-                .contains("package:")
-        })
-        .expect("no known video player on this phone");
     let quiet = window.phone.video.loudest_sample();
-    device.shell(&format!("am start -n {player} -a android.intent.action.VIEW -d file://{tone} -t video/mp4 >/dev/null 2>&1"));
+    let player = play_tone(&device);
     let started = Instant::now();
     while window.phone.video.loudest_sample() < 3000 && started.elapsed() < Duration::from_secs(10)
     {
         window.idle(Duration::from_millis(200));
     }
     let loudest = window.phone.video.loudest_sample();
-    device.shell(&format!(
-        "am force-stop {}; rm -f {tone}; input keyevent KEYCODE_HOME",
-        player.split('/').next().unwrap()
-    ));
+    stop_tone(&device, &player);
     println!(
         "tone in {player}: {} bytes, loudest {loudest} (was {quiet})",
         window.phone.video.audio_bytes()
@@ -1216,4 +1228,118 @@ fn alt_arrows_move_between_phone_windows() {
     println!("Alt+Right and Alt+Left from the first window both focus the second");
     first.close();
     second.close();
+}
+
+#[test]
+#[ignore = "needs a real phone"]
+fn recording_includes_phone_sound() {
+    let device = Device::connect();
+    let (ctx, core) = new_core("record-sound");
+    core.update_settings(|settings| settings.options.audio = true);
+    let mut window = Window::open(&ctx, &core, &device.serial, None);
+    device.wait_for("phone sound to arrive", || {
+        window.frame(Vec::new(), Vec::new());
+        window.phone.video.audio_bytes() > 0
+    });
+    let player = play_tone(&device);
+    window.press_toolbar("Record to MP4");
+    window.idle(Duration::from_secs(5));
+    window.press_toolbar("Stop recording");
+    let mut saved = None;
+    device.wait_for("the recording to be saved", || {
+        window.frame(Vec::new(), Vec::new());
+        saved = window
+            .phone
+            .notice()
+            .and_then(|notice| notice.strip_prefix("Saved to ").map(PathBuf::from));
+        saved.is_some()
+    });
+    stop_tone(&device, &player);
+    let path = saved.unwrap();
+    let (tracks, loudest) = read_recording(&path);
+    std::fs::remove_file(&path).unwrap();
+    println!("recording tracks (kind, samples, seconds): {tracks:?}; loudest sound {loudest:.2}");
+    let audio = tracks.iter().find(|track| track.0 == "audio").expect("the recording has no sound track");
+    let video = tracks.iter().find(|track| track.0 == "video").expect("the recording has no video track");
+    assert!(audio.1 > 100, "only {} sound frames in 5 seconds", audio.1);
+    assert!(
+        (audio.2 - video.2).abs() < 1.0,
+        "sound lasts {:.1} s but video {:.1} s",
+        audio.2,
+        video.2
+    );
+    assert!(loudest > 0.05, "the recorded sound is silent: loudest {loudest:.3}");
+    window.close();
+}
+
+/// Each track's kind, sample count and length, and the loudest decoded sound, from -1 to 1.
+fn read_recording(path: &Path) -> (Vec<(String, u32, f64)>, f32) {
+    use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters, Decoder, DecoderOptions};
+    let file = std::fs::File::open(path).unwrap();
+    let size = file.metadata().unwrap().len();
+    let mut mp4 = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size).unwrap();
+    let mut tracks = Vec::new();
+    let mut sound = None;
+    for (id, track) in mp4.tracks() {
+        let kind = track.track_type().unwrap().to_string().to_lowercase();
+        if kind == "audio" {
+            // Rebuilt from the file, as a player would: profile, rate and channels.
+            let profile = track.audio_profile().unwrap() as u8;
+            let rate = track.sample_freq_index().unwrap() as u8;
+            let channels = track.channel_config().unwrap() as u8;
+            sound = Some((*id, track.sample_count(), [profile << 3 | rate >> 1, (rate & 1) << 7 | channels << 3]));
+        }
+        tracks.push((kind, track.sample_count(), track.duration().as_secs_f64()));
+    }
+    tracks.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut loudest = 0.0f32;
+    if let Some((id, count, setup)) = sound {
+        let mut params = CodecParameters::new();
+        params.for_codec(CODEC_TYPE_AAC).with_extra_data(setup.to_vec().into_boxed_slice());
+        let mut decoder = symphonia::default::codecs::AacDecoder::try_new(&params, &DecoderOptions::default()).unwrap();
+        for index in 1..=count {
+            let Some(sample) = mp4.read_sample(id, index).unwrap() else { continue };
+            let packet = symphonia::core::formats::Packet::new_from_slice(0, 0, 0, &sample.bytes);
+            if let Ok(decoded) = decoder.decode(&packet) {
+                let mut samples = symphonia::core::audio::SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
+                samples.copy_interleaved_ref(decoded);
+                loudest = samples.samples().iter().fold(loudest, |loudest, sample| loudest.max(sample.abs()));
+            }
+        }
+    }
+    (tracks, loudest)
+}
+
+/// Whether the phone's own display is lit, as SurfaceFlinger reports it.
+fn screen_lit(device: &Device) -> String {
+    device.shell("dumpsys SurfaceFlinger | grep -iE 'powerMode|mPowerMode|power mode' | head -3")
+}
+
+#[test]
+#[ignore = "needs a real phone"]
+fn screen_off_button_turns_the_phone_screen_off() {
+    let device = Device::connect();
+    let (ctx, core) = new_core("screen-off");
+    let mut window = Window::open(&ctx, &core, &device.serial, None);
+    let before = screen_lit(&device);
+    window.press_toolbar("Turn the phone screen off (mirroring goes on)");
+    window.idle(Duration::from_secs(2));
+    let off = screen_lit(&device);
+    let frames = window.phone.video.frames();
+    // Mirroring goes on: what the phone shows still reaches the window.
+    device.shell("am start -a android.settings.SETTINGS >/dev/null");
+    let started = Instant::now();
+    while window.phone.video.frames() == frames && started.elapsed() < Duration::from_secs(5) {
+        window.idle(Duration::from_millis(100));
+    }
+    let still_streaming = window.phone.video.frames() > frames;
+    window.press_toolbar("Turn the phone screen back on");
+    window.idle(Duration::from_secs(2));
+    let on = screen_lit(&device);
+    device.shell("input keyevent KEYCODE_HOME");
+    println!("before: {before:?}\noff: {off:?}\non: {on:?}\nstreaming while off: {still_streaming}");
+    assert_ne!(before, off, "the screen state did not change");
+    assert_eq!(before, on, "the screen did not come back on");
+    assert!(still_streaming, "no new picture arrived while the screen was off");
+    window.close();
 }

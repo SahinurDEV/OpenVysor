@@ -45,7 +45,7 @@ One small native Rust app. No account, no cloud, no root.
 | Phone-shaped windows, toolbar and full screen | ✅ Confirmed |
 | Clean exit, with nothing left running | ✅ Confirmed |
 | Clipboard sync, both ways | ✅ Confirmed on a real phone |
-| Screenshots and MP4 recording | ✅ Confirmed on a real phone |
+| Screenshots, and MP4 recording with the phone's sound | ✅ Confirmed on a real phone |
 | Whole-phone mirroring, with mouse and keyboard | ✅ Confirmed on a real phone |
 | Dragging, scrolling, typing and rotation | ✅ Confirmed on a real phone |
 | Automatic reconnection | ✅ Confirmed on a real phone |
@@ -55,7 +55,8 @@ One small native Rust app. No account, no cloud, no root.
 | File browser with sizes, filter, download and upload | ✅ Confirmed on a real phone |
 | Phone notifications (optional, read-only) | ✅ Confirmed on a real phone |
 | `Alt` + `←` / `→` between phone windows | ✅ Confirmed |
-| Phone sound on your computer | 🧪 Sound arrives from a real phone; listening check still to do |
+| Phone sound on your computer | ✅ Confirmed on a real phone: a test tone arrived and was decoded |
+| Phone screen off while mirroring | ✅ Confirmed on a real phone |
 | Tray icon and global shortcut (Windows and macOS) | 🧪 Both register on Windows; the key press and macOS not yet tested |
 | Wi-Fi by QR code, pairing code, IP address, or one click from USB | 🧪 Written; not yet tested with the phone and computer on one network |
 
@@ -161,7 +162,6 @@ cargo test
 - Measure end-to-end latency, and stop frame backlogs from building up
 - Hardware video decoding
 - Installers and code signing
-- Sound in recordings
 
 ## Documentation
 

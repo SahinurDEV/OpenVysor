@@ -297,6 +297,9 @@ enum AdbSetup {
 
 /// winget's Google.PlatformTools package points at a file Google no longer serves,
 /// so Windows gets Google's download page instead of a command.
+/// This build's version, from Cargo.toml.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const RELEASES_URL: &str = "https://github.com/SahinurDEV/OpenVysor/releases";
 const ADB_DOWNLOAD_URL: &str = "https://developer.android.com/tools/releases/platform-tools";
 
 const ADB_INSTALL_COMMAND: &str = if cfg!(windows) {
@@ -542,6 +545,7 @@ impl App {
         let windows = self.core.phones().len();
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(4.0);
+            ui.label(RichText::new(format!("Version {VERSION}")).small().color(colors.secondary));
             let (dot, text) = if status.available { (colors.success, "ADB connected") } else { (colors.danger, "ADB not found") };
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
@@ -1385,8 +1389,12 @@ fn section_settings(ui: &mut Ui, settings: &mut Settings, adb_version: Option<St
             choice_combo(ui, "fps", &mut settings.options.max_fps, &[(30, "30 FPS"), (60, "60 FPS"), (90, "90 FPS"), (120, "120 FPS")]);
         });
         row_divider(ui);
-        setting_row(ui, "Phone sound on this computer", "The phone goes silent while mirroring", |ui| {
+        setting_row(ui, "Phone sound on this computer", "The phone goes silent while mirroring; recordings include it", |ui| {
             theme::switch(ui, &mut settings.options.audio);
+        });
+        row_divider(ui);
+        setting_row(ui, "Phone screen off while mirroring", "Saves battery and keeps the screen private; the power button wakes it", |ui| {
+            theme::switch(ui, &mut settings.screen_off);
         });
     });
     ui.add_space(14.0);
@@ -1405,6 +1413,10 @@ fn section_settings(ui: &mut Ui, settings: &mut Settings, adb_version: Option<St
 
     section_title(ui, "About");
     theme::card(ui, |ui| {
+        setting_row(ui, "OpenVysor", &format!("Version {VERSION}"), |ui| {
+            ui.hyperlink_to("What's new", RELEASES_URL);
+        });
+        row_divider(ui);
         setting_row(ui, "ADB", adb_version.as_deref().unwrap_or("Unavailable"), |_| {});
     });
 }

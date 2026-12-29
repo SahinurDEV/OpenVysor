@@ -61,8 +61,9 @@ on its own.
 - `mirroring/`: wire protocol, session lifecycle, job object, app listing.
 - `video.rs`, `decoder/`: decoding on a background thread, keeping only the newest picture.
 - `phone.rs`: a phone window, its toolbar, input mapping and key mapping.
-- `audio.rs`: plays raw 48 kHz PCM through the default output with `cpal`, whole-phone sessions only.
-- `recorder.rs`: writes the phone's own H.264 stream to MP4 without re-encoding.
+- `audio.rs`: decodes the phone's AAC sound with `symphonia` and plays it with `cpal`, whole-phone
+  sessions only.
+- `recorder.rs`: writes the phone's own H.264 video and AAC sound to MP4 without re-encoding.
 - `clipboard.rs`: one thread owns the clipboard and polls it every 800 ms. A tracker stops
   text that came from the phone being sent straight back.
 - `transfer/`: installs dropped APKs, copies files to Download, and the Files page's
@@ -76,6 +77,7 @@ on its own.
 | --- | --- | --- |
 | scrcpy-server | Apache-2.0 | Bundled unmodified, with its license and a NOTICE entry |
 | egui, eframe, cpal, mp4 and other crates | MIT / Apache-2.0 | Normal dependencies |
+| symphonia (AAC decoder only) | MPL-2.0 | Normal dependency, unmodified; its source is on crates.io |
 | OpenH264 (macOS and Linux) | BSD-2-Clause | Built in, license shipped alongside |
 | adb (Google platform-tools) | Google's SDK terms | **Not bundled.** Found on the machine, or downloaded by the user's choice |
 | OpenVysor | Apache-2.0 | Project license |

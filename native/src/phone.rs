@@ -59,6 +59,8 @@ struct State {
     touching: bool,
     notice: Option<(String, Instant)>,
     audio: bool,
+    /// The phone's own screen is kept off while this window mirrors it.
+    screen_off: bool,
     applied_size: [u32; 2],
     fullscreen: bool,
     went_offline: bool,
@@ -77,6 +79,7 @@ struct State {
 enum Action {
     Key(u32),
     ToggleAudio,
+    ToggleScreen,
     ToggleRecording,
     Screenshot,
     ToggleFullscreen,
@@ -99,6 +102,7 @@ enum Icon {
     Back,
     Keys,
     Target,
+    ScreenOff,
 }
 
 fn paint_icon(painter: &Painter, icon: Icon, center: Pos2, color: Color32) {
@@ -150,6 +154,10 @@ fn paint_icon(painter: &Painter, icon: Icon, center: Pos2, color: Color32) {
                 painter.circle_filled(at(x, -1.5), 0.9, color);
             }
             painter.line_segment([at(-3.5, 2.0), at(3.5, 2.0)], stroke);
+        }
+        Icon::ScreenOff => {
+            outline([8.0, 13.0], [0.0, 0.0]);
+            painter.line_segment([at(-6.0, -6.0), at(6.0, 6.0)], stroke);
         }
         Icon::Target => {
             painter.circle_stroke(center, 5.0, stroke);
@@ -234,7 +242,10 @@ impl Phone {
         title: String,
         position: Pos2,
     ) -> Arc<Self> {
-        let audio = core.settings.lock().unwrap().options.audio && package.is_none();
+        let (audio, screen_off) = {
+            let settings = core.settings.lock().unwrap();
+            (settings.options.audio && package.is_none(), settings.screen_off)
+        };
         let bindings = core.profile(package.as_deref()).keys;
         let key = format!("phone-{number}");
         Arc::new(Self {
@@ -254,6 +265,7 @@ impl Phone {
                 touching: false,
                 notice: None,
                 audio,
+                screen_off,
                 applied_size: [0, 0],
                 fullscreen: false,
                 went_offline: false,
@@ -383,7 +395,12 @@ impl Phone {
             }
             match result {
                 // The stream may already have ended, and that must stay visible.
-                Ok(()) if state.status == Status::Starting => state.status = Status::Streaming,
+                Ok(()) if state.status == Status::Starting => {
+                    state.status = Status::Streaming;
+                    if state.screen_off {
+                        phone.send(&ControlMessage::SetDisplayPower { on: false });
+                    }
+                }
                 Ok(()) => {}
                 Err(error) => {
                     state.status = Status::Ended;
@@ -395,11 +412,12 @@ impl Phone {
         });
     }
 
-    fn open_audio(&self) -> Option<Sender<Vec<u8>>> {
+    fn open_audio(&self) -> Option<Sender<audio::Sound>> {
         if !self.state.lock().unwrap().audio {
             return None;
         }
-        audio::spawn()
+        let video = self.video.clone();
+        audio::spawn(Box::new(move |frames| video.heard(frames)))
             .inspect_err(|error| self.set_notice(format!("Sound is unavailable: {error}")))
             .ok()
     }
@@ -543,6 +561,19 @@ impl Phone {
                 }
                 self.start();
             }
+            Action::ToggleScreen => {
+                let off = {
+                    let mut state = self.state.lock().unwrap();
+                    state.screen_off = !state.screen_off;
+                    state.screen_off
+                };
+                self.send(&ControlMessage::SetDisplayPower { on: !off });
+                self.set_notice(if off {
+                    "Phone screen off. Mirroring goes on; the power button wakes it."
+                } else {
+                    "Phone screen on."
+                });
+            }
             Action::ToggleRecording => self.toggle_recording(),
             Action::Screenshot => self.take_screenshot(),
             Action::ToggleFullscreen => {
@@ -655,6 +686,14 @@ impl Phone {
                 recording.then_some(RECORD_COLOR),
                 streaming,
                 Action::ToggleRecording,
+            );
+            button(
+                ui,
+                Icon::ScreenOff,
+                if state.screen_off { "Turn the phone screen back on" } else { "Turn the phone screen off (mirroring goes on)" },
+                state.screen_off.then_some(ACTIVE_COLOR),
+                streaming,
+                Action::ToggleScreen,
             );
             if self.package.is_none() {
                 button(

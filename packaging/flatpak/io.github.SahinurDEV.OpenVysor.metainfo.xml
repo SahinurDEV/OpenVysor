@@ -44,6 +44,12 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.5.4" date="2026-12-29">
+      <description>
+        <p>Recordings include the phone's sound, the phone's screen can stay off while mirroring,
+        and the app shows its version.</p>
+      </description>
+    </release>
     <release version="0.5.3" date="2026-12-29">
       <description>
         <p>A sharp app icon on macOS.</p>

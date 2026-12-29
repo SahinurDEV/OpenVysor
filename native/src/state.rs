@@ -35,6 +35,8 @@ pub struct Settings {
     pub dark: bool,
     pub options: MirrorOptions,
     pub clipboard_sync: bool,
+    /// Turns the phone's own screen off while a window mirrors it.
+    pub screen_off: bool,
     pub notifications: bool,
     pub profiles: BTreeMap<String, AppProfile>,
     pub workspaces: Vec<Workspace>,
@@ -48,6 +50,7 @@ impl Default for Settings {
             dark: true,
             options: MirrorOptions::default(),
             clipboard_sync: true,
+            screen_off: false,
             notifications: false,
             profiles: BTreeMap::new(),
             workspaces: Vec::new(),

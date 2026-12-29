@@ -1,4 +1,4 @@
-//! Plays the phone's raw 48 kHz stereo PCM through the default system output.
+//! Decodes the phone's AAC sound and plays it through the default system output.
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Sender};
@@ -7,6 +7,10 @@ use std::thread;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use symphonia::core::audio::SampleBuffer;
+use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters, Decoder, DecoderOptions};
+use symphonia::core::formats::Packet;
+use symphonia::default::codecs::AacDecoder;
 
 const SOURCE_RATE: f64 = 48_000.0;
 /// Beyond this much queued audio, the oldest is dropped to stay close to live.
@@ -14,11 +18,29 @@ const MAX_QUEUED_FRAMES: usize = 48_000 / 8;
 
 type Queue = Arc<Mutex<VecDeque<[f32; 2]>>>;
 
-pub fn decode_pcm(bytes: &[u8]) -> impl Iterator<Item = [f32; 2]> + '_ {
-    bytes.as_chunks::<4>().0.iter().map(|frame| {
-        let sample = |at: usize| f32::from(i16::from_le_bytes([frame[at], frame[at + 1]])) / 32768.0;
-        [sample(0), sample(2)]
-    })
+/// What a session hands over: the phone's AAC setup once, then AAC frames.
+pub enum Sound {
+    Config(Vec<u8>),
+    Frame(Vec<u8>),
+}
+
+/// Told about each piece of sound once it is decoded.
+pub type Listener = Box<dyn Fn(&[[f32; 2]]) + Send>;
+
+fn open_decoder(config: &[u8]) -> Result<AacDecoder, String> {
+    let mut params = CodecParameters::new();
+    params.for_codec(CODEC_TYPE_AAC).with_extra_data(config.into());
+    AacDecoder::try_new(&params, &DecoderOptions::default()).map_err(|error| error.to_string())
+}
+
+/// Decodes one AAC frame to stereo; mono plays on both sides.
+fn decode_frame(decoder: &mut AacDecoder, frame: &[u8]) -> Result<Vec<[f32; 2]>, String> {
+    let decoded = decoder.decode(&Packet::new_from_slice(0, 0, 0, frame)).map_err(|error| error.to_string())?;
+    let spec = *decoded.spec();
+    let channels = spec.channels.count().max(1);
+    let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+    samples.copy_interleaved_ref(decoded);
+    Ok(samples.samples().chunks_exact(channels).map(|frame| [frame[0], frame[channels.min(2) - 1]]).collect())
 }
 
 fn push_limited(queue: &mut VecDeque<[f32; 2]>, frames: impl Iterator<Item = [f32; 2]>) {
@@ -104,10 +126,10 @@ impl Output<'_> {
     }
 }
 
-/// Returns the sender for PCM packets. Playback stops when it is dropped.
-pub fn spawn() -> Result<Sender<Vec<u8>>, String> {
+/// Returns the sender for the phone's sound. Playback stops when it is dropped.
+pub fn spawn(listener: Listener) -> Result<Sender<Sound>, String> {
     let queue = Queue::default();
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let (tx, rx) = mpsc::channel::<Sound>();
     let (ready_tx, ready_rx) = mpsc::channel();
     let stream_queue = queue.clone();
     // cpal streams must stay on the thread that created them.
@@ -122,8 +144,23 @@ pub fn spawn() -> Result<Sender<Vec<u8>>, String> {
                 return;
             }
         };
-        for packet in rx {
-            push_limited(&mut queue.lock().unwrap(), decode_pcm(&packet));
+        let mut decoder = None;
+        for sound in rx {
+            match sound {
+                Sound::Config(config) => {
+                    decoder = open_decoder(&config).inspect_err(|error| log::warn!("sound decoder: {error}")).ok();
+                }
+                Sound::Frame(frame) => {
+                    let Some(decoder) = decoder.as_mut() else { continue };
+                    match decode_frame(decoder, &frame) {
+                        Ok(frames) => {
+                            listener(&frames);
+                            push_limited(&mut queue.lock().unwrap(), frames.into_iter());
+                        }
+                        Err(error) => log::warn!("sound decode: {error}"),
+                    }
+                }
+            }
         }
         drop(stream);
     });
@@ -136,9 +173,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodes_little_endian_stereo_and_ignores_partial_frames() {
-        let frames: Vec<_> = decode_pcm(&[0, 0x40, 0, 0xc0, 1]).collect();
-        assert_eq!(frames, vec![[0.5, -0.5]]);
+    fn opens_a_decoder_for_the_phones_aac_setup() {
+        // AAC-LC, 48 kHz, stereo: what Android's encoder sends.
+        assert!(open_decoder(&[0x11, 0x90]).is_ok());
+        assert!(open_decoder(&[0x11]).is_err());
     }
 
     #[test]

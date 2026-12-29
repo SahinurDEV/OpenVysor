@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::process::JobObject;
 use super::protocol::{
-    CODEC_H264, CODEC_RAW, ControlMessage, DEVICE_NAME_SIZE, DeviceMessage, HEADER_SIZE, PacketMerger,
+    CODEC_AAC, CODEC_H264, ControlMessage, DEVICE_NAME_SIZE, DeviceMessage, HEADER_SIZE, PacketMerger,
     SCRCPY_VERSION, StreamHeader, UiPacket, encode_ui_packet, encode_ui_session, parse_device_message,
     parse_device_name, parse_header,
 };
@@ -76,8 +76,8 @@ impl MirrorOptions {
         }
         // Audio capture covers the whole phone, so it never belongs to one app window.
         if self.audio && !app_window {
-            // Raw PCM needs no decoder and adds no encoding delay on the phone.
-            args.push("audio_codec=raw".to_string());
+            // AAC goes into recordings as it is, and is decoded here to play.
+            args.push("audio_codec=aac".to_string());
         } else {
             args.push("audio=false".to_string());
         }
@@ -438,7 +438,7 @@ fn pump_audio(mut audio: TcpStream, sink: &(dyn Fn(Vec<u8>) -> bool + Send + Syn
         return format!("connection closed: {error}");
     }
     match u32::from_be_bytes(codec) {
-        CODEC_RAW => {}
+        CODEC_AAC => {}
         0 => return "this device cannot capture audio".to_string(),
         other => return format!("unsupported audio codec 0x{other:08x}"),
     }
@@ -533,7 +533,7 @@ mod tests {
     #[test]
     fn audio_is_only_captured_for_the_whole_phone() {
         let options = MirrorOptions { audio: true, ..MirrorOptions::default() };
-        assert!(options.server_args(1, false).contains(&"audio_codec=raw".to_string()));
+        assert!(options.server_args(1, false).contains(&"audio_codec=aac".to_string()));
         assert!(options.server_args(1, true).contains(&"audio=false".to_string()));
         assert!(MirrorOptions::default().server_args(1, false).contains(&"audio=false".to_string()));
     }

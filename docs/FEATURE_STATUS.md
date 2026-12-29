@@ -50,9 +50,10 @@ H.264 decoder for video. `adb` and scrcpy-server remain separate programs.
 | Drag and drop | Device verified on the Galaxy A54: a text file reached Download and an APK installed, including a test-only build from Android Studio. Fixed on the way: dropping anything froze the window |
 | `Alt` + `Left`/`Right` | Verified with two real windows: each sends Focus to the next or previous phone window, wrapping around |
 | Wireless | Written. **A successful connection is not verified**: the computer and phone tested were on separate networks |
-| Phone sound | Device verified that sound streams to the computer: 1.7 MB of audio arrived in a few seconds. **Whether it is audible is not verified**, because another running copy of OpenVysor held the phone's audio capture |
+| Phone sound | Device verified on a Realme RMX3930 (Android 16): the phone encodes AAC, and a 440 Hz test tone arrived and was decoded at a loud level. Not checked by ear |
+| Phone screen off while mirroring | Device verified on the Realme: the toolbar button turned the phone's display off (`powerMode=Off`), the window kept receiving pictures, and the button turned it back on |
 | Screenshot | Device verified: saved to `Pictures\OpenVysor` |
-| Recording to MP4 | Device verified: stopped with the button (1 min 24 s file) and by closing the window (1 min 52 s file). Video only, no sound |
+| Recording to MP4 | Device verified: stopped with the button (1 min 24 s file) and by closing the window (1 min 52 s file). With sound on, a 5 s recording on the Realme held 5.2 s of AAC sound beside 5.2 s of video, and the recorded tone decoded |
 | Opening speed | Measured on a real phone: window in 245–367 ms, first picture about 0.95 s once the server is on the phone |
 | End-to-end latency | **Not measured** |
 | Hardware video decoding | Not done; decoding runs on the CPU |

@@ -8,7 +8,7 @@
 
 ```powershell
 cd native
-cargo test     # 101 tests: parsing, wire format, options, Job Object, clipboard, recording, audio
+cargo test     # 105 tests: parsing, wire format, options, Job Object, clipboard, recording, audio
 cargo clippy --all-targets
 ```
 
@@ -78,11 +78,17 @@ Bugs found and fixed:
   install now passes `-t`.
 - Custom buttons and file rows had no accessible names, so screen readers could not announce them.
 
+Sound, recording with sound and the screen-off button were run on 2026-12-29 with a Realme
+RMX3930 on Android 16 over USB: **3 passed**. The sound tests play a 440 Hz tone
+(`tests/fixtures/tone.mp4`) in whatever app the phone opens videos with, then remove it.
+
+| Test | Result |
+| --- | --- |
+| Sound button | The phone sent AAC; the tone was decoded with a loudest sample of 4157 of 32768 |
+| Recording with sound | A 5 s recording held 246 AAC frames (5.25 s) beside 5.16 s of video; the recorded tone decoded |
+| Screen off | `powerMode` went from On to Off and back; new pictures arrived while the screen was off |
+
 Not covered:
-- **Sound.** The sound test received 1.7 MB of audio, but it was silent: another running copy of
-  OpenVysor held the phone's audio capture. Rerun `sound_button_streams_phone_audio` with no
-  other copy mirroring that phone. It plays a 440 Hz tone (`tests/fixtures/tone.mp4`) in the
-  phone's own video player and expects it to arrive.
 - **Wi-Fi.** The computer and the phone were on separate networks.
 - **Tray and global shortcut.** `cargo test --test desktop -- --ignored` creates the tray icon
   and registers `Ctrl+Shift+O`. It failed only because the installed app already held the

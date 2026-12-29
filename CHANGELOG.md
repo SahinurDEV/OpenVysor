@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.3
+
+### Fixed
+
+- The macOS app icon looked blurry in the Dock and Finder. It is now drawn at 1024 px to
+  Apple's icon layout, includes the Retina sizes, and is no longer replaced by a small
+  window icon when the app starts.
+
 ## 0.5.2
 
 ### Fixed

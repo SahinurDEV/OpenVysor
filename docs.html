@@ -211,7 +211,7 @@
       <h2>Screenshots and recording</h2>
       <ul>
         <li>Screenshots save as PNG to <code>Pictures/OpenVysor</code>.</li>
-        <li>Recordings save as MP4 to <code>Videos/OpenVysor</code>. They contain video only, for now.</li>
+        <li>Recordings save as MP4 to <code>Videos/OpenVysor</code>. With phone sound on, they include the sound too.</li>
         <li>Rotating the phone ends a recording, because an MP4 video track has one fixed size.</li>
       </ul>
     </section>
@@ -225,7 +225,8 @@
         <tr><td>Resolution</td><td>Native, 2400p to 1024p</td><td>1600p keeps motion smooth on most computers</td></tr>
         <tr><td>Quality</td><td>2 to 32 Mbps</td><td>Higher is sharper and uses more bandwidth</td></tr>
         <tr><td>Frame rate</td><td>30 to 120 FPS</td><td>60 FPS suits most uses</td></tr>
-        <tr><td>Phone sound</td><td>On, Off</td><td>The phone goes silent while mirroring</td></tr>
+        <tr><td>Phone sound</td><td>On, Off</td><td>The phone goes silent while mirroring; recordings include the sound</td></tr>
+        <tr><td>Phone screen off while mirroring</td><td>On, Off</td><td>Saves battery and keeps the screen private. The window keeps working; the phone's power button wakes it. Each phone window's toolbar has the same switch</td></tr>
         <tr><td>Clipboard sync</td><td>On, Off</td><td>See <a href="#privacy">Privacy</a></td></tr>
       </table></div>
     </section>
@@ -259,9 +260,9 @@
         <tr><td>Linux x64</td><td>Yes</td><td>Yes, on a virtual display</td><td>Not yet</td></tr>
         <tr><td>macOS</td><td>Yes, on GitHub Actions</td><td>Not yet</td><td>Not yet</td></tr>
       </table></div>
-      <p><strong>Confirmed on the phone:</strong> live video of an app in its own window, whole-phone mirroring, tapping, dragging, scrolling and typing, right-click Back and middle-click Home, rotation, automatic reconnection, the window toolbar and full screen, clipboard sync, screenshots and MP4 recording, drag and drop for APKs and files, per-app quality and window positions, workspaces, key mapping, the file browser's upload, filter and download, the Notifications page, <kbd>Alt</kbd> + arrows between windows, and a clean exit.</p>
-      <p><strong>Written, still being tested:</strong> Wi-Fi pairing, which needs the phone and computer on one network; phone sound, which reaches the computer but has not yet been checked by ear; and the tray icon and global shortcut, which register on Windows but whose key press has not been tested.</p>
-      <p><strong>Not done yet:</strong> hardware video decoding, code signing, sound in recordings and end-to-end latency measurements.</p>
+      <p><strong>Confirmed on the phone:</strong> live video of an app in its own window, whole-phone mirroring, tapping, dragging, scrolling and typing, right-click Back and middle-click Home, rotation, automatic reconnection, the window toolbar and full screen, clipboard sync, screenshots and MP4 recording with sound, phone sound, turning the phone's screen off while mirroring, drag and drop for APKs and files, per-app quality and window positions, workspaces, key mapping, the file browser's upload, filter and download, the Notifications page, <kbd>Alt</kbd> + arrows between windows, and a clean exit.</p>
+      <p><strong>Written, still being tested:</strong> Wi-Fi pairing, which needs the phone and computer on one network; and the tray icon and global shortcut, which register on Windows but whose key press has not been tested.</p>
+      <p><strong>Not done yet:</strong> hardware video decoding, code signing and end-to-end latency measurements.</p>
     </section>
 
     <section id="architecture">
